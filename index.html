@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050505">
+  <title>CHESS.AI: your last 25 games</title>
+  <meta name="description" content="Enter a chess.com username and get a recap of your last 25 games, analysed by Stockfish in your browser.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <a class="logo" href="./">CHESS<span>.</span>AI</a>
+    <nav class="tabs" aria-label="Sections">
+      <button type="button" class="tab on" id="tab-dash" data-view="dash">Dashboard</button>
+      <button type="button" class="tab" id="tab-analyze" data-view="analyze">Analyze</button>
+      <button type="button" class="tab" id="snd" aria-pressed="true" aria-label="Sound">Sound on</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="v-dash" class="view">
+      <div class="panel accent">
+        <h1>Command center</h1>
+        <p class="sub">Enter a chess.com username to analyze your last 25 games.</p>
+        <form id="form" class="form" autocomplete="off">
+          <label class="field"><span>chess.com username</span>
+            <input id="user" type="text" required spellcheck="false" autocapitalize="none" placeholder="e.g. hikaru"></label>
+          <div class="two">
+            <label class="field"><span>Games</span>
+              <select id="type"><option value="all">All time controls</option><option value="rapid">Rapid</option><option value="blitz">Blitz</option><option value="bullet">Bullet</option><option value="daily">Daily</option></select></label>
+            <label class="field"><span>Engine depth</span>
+              <select id="depth"><option value="quick">Quick</option><option value="standard" selected>Standard</option><option value="thorough">Thorough</option></select></label>
+          </div>
+          <div class="badge" id="badge">⚡ Last 25 games</div>
+          <button type="submit" class="cta">Run game analysis</button>
+        </form>
+        <p id="err" class="err" role="alert" hidden></p>
+      </div>
+
+      <div class="panel">
+        <h2>Your recap</h2>
+        <ol class="road" id="road">
+          <li data-k="rating" class="wait"><i></i><div><b>Highest-rated win</b><small>Waiting</small></div></li>
+          <li data-k="accuracy" class="wait"><i></i><div><b>Most accurate game</b><small>Waiting</small></div></li>
+          <li data-k="brilliant" class="wait"><i></i><div><b>Brilliant moves</b><small>Waiting</small></div></li>
+          <li data-k="mate" class="wait"><i></i><div><b>Fastest checkmate</b><small>Waiting</small></div></li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="v-analyze" class="view" hidden>
+      <div id="banner" class="panel accent row" hidden>
+        <strong>Recap ready!</strong>
+        <button type="button" id="open-story" class="btn">View recap</button>
+      </div>
+      <p id="status" class="status" role="status">Run an analysis from the dashboard to start.</p>
+      <progress id="progress" max="1" value="0" hidden></progress>
+
+      <div class="panel">
+        <div class="row">
+          <h2 id="pz-name">Puzzle</h2>
+          <span class="chip" id="pz-chip">Mate in 1</span>
+        </div>
+        <p id="pz-turn" class="sub"></p>
+        <div id="pz-board" class="board puzzle-board"></div>
+        <p id="pz-msg" class="pz-msg" role="status"></p>
+        <div class="btns">
+          <button type="button" id="pz-reset" class="btn ghost">Reset</button>
+          <button type="button" id="pz-hint" class="btn ghost">Hint</button>
+          <button type="button" id="pz-answer" class="btn">Answer</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="v-story" class="view" hidden>
+      <div id="stage" class="stage3d"></div>
+      <div class="nav"><div id="dots" class="dots"></div></div>
+      <p class="hint">Swipe left or right</p>
+      <div class="btns">
+        <button id="copy" class="btn ghost" type="button">Copy recap as text</button>
+        <button id="again" class="btn ghost" type="button">Analyse another player</button>
+      </div>
+      <p class="fine">Accuracy uses the Lichess win-probability curve, so it will not match chess.com's number exactly. A brilliant move here is a real material sacrifice that the engine still rates as sound. It is a close cousin of chess.com's rule, not a copy.</p>
+    </section>
+  </main>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script>window.Chess || document.write('<script src="https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.js"><\/script>')</script>
+  <script src="board.js"></script>
+  <script src="engine.js"></script>
+  <script src="stats.js"></script>
+  <script src="app.js"></script>
+</body>
+                                                                                                                                                        </html>
+            
