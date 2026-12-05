@@ -42,16 +42,30 @@
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
   // ================= Data =================
-  async function fetchGames(user, type, limit) {
+  // A busy player's monthly archive can be tens of MB, so read it as a stream and report progress.
+  async function monthGames(url, onBytes) {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    if (!r.body || !r.body.getReader) return (await r.json()).games || [];
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let text = "", bytes = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.length; text += dec.decode(value, { stream: true }); onBytes(bytes);
+    }
+    return JSON.parse(text).games || [];
+  }
+
+  async function fetchGames(user, type, limit, onBytes) {
     const res = await fetch(`https://api.chess.com/pub/player/${encodeURIComponent(user)}/games/archives`);
     if (res.status === 404) throw new Error("not-found");
     if (!res.ok) throw new Error("network");
     const { archives } = await res.json();
     const out = [];
     for (let i = archives.length - 1; i >= 0 && out.length < limit; i--) {
-      const r = await fetch(archives[i]);
-      if (!r.ok) continue;
-      const { games } = await r.json();
+      const games = await monthGames(archives[i], onBytes || (() => {}));
+      if (!games) continue;
       for (let k = games.length - 1; k >= 0 && out.length < limit; k--) {
         const g = games[k];
         if (g.rules !== "chess" || !g.pgn) continue;
@@ -164,7 +178,7 @@
     loadPuzzle(0);
 
     let raw;
-    try { raw = await fetchGames(user, $("#type").value, 25); }
+    try { raw = await fetchGames(user, $("#type").value, 25, (b) => setStatus(`Downloading your games from chess.com… ${(b / 1048576).toFixed(1)} MB. Very active players have large archives, so this can take a while on mobile data.`)); }
     catch (err) {
       landingError(err.message === "not-found" ? `There is no chess.com player called "${user}".` : "Couldn't reach chess.com. Check your connection and try again.");
       return;
@@ -375,14 +389,4 @@
     // 5. biggest win
     if (d.bigWin) { const g = d.bigWin, diff = g.oppRating - g.myRating, ply = g.moves.length;
       push("Highest-rated player you beat", `${esc(g.oppName)}, rated ${g.oppRating}`,
-        `${meta(g)}. Won on move ${Math.ceil(ply / 2)}. You were ${g.myRating}, ${diff > 0 ? `${diff} points below them` : diff < 0 ? `${-diff} points above them` : "evenly matched"}. ${link(g)}`, withReplay(g, ply), { g, ply });
-    } else push("Highest-rated player you beat", "No wins in these games");
-
-    // 6. fastest mate
-    if (d.fastMate) { const g = d.fastMate, ply = g.moves.length;
-      push("Fastest checkmate", `Mated ${esc(g.oppName)} in ${g.myMoves} moves`, `${meta(g)}, you played ${g.me}. ${link(g)}`, withReplay(g, ply), { g, ply });
-    } else push("Fastest checkmate", "No mates", "You didn't win by checkmate in these games.");
-
-    // 7. most accurate game
-    if (d.bestAcc) { const g = d.bestAcc.g, ply = g.moves.length;
-      push("Your most accurate game", `${d.bestAcc.acc.toFixed(1)}% vs ${esc(g.op
+        `${meta(g)}. Won on move ${Math.ceil(ply /
