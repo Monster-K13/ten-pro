@@ -1,6 +1,27 @@
 (() => {
   "use strict";
 
+  // Show any crash on the page itself, so it can be screenshotted on a phone.
+  function banner(msg) {
+    let b = document.getElementById("crash");
+    if (!b) {
+      b = document.createElement("pre");
+      b.id = "crash";
+      b.style.cssText = "white-space:pre-wrap;margin:0;padding:12px 16px;background:#3a1414;color:#ffb4b4;font:13px/1.4 monospace;position:sticky;top:0;z-index:99";
+      document.body.prepend(b);
+    }
+    b.textContent = msg;
+  }
+  window.addEventListener("error", (e) => banner(`Error: ${e.message}\n${(e.filename || "").split("/").pop()}:${e.lineno}`));
+  window.addEventListener("unhandledrejection", (e) => banner(`Error: ${(e.reason && e.reason.message) || e.reason}`));
+  const missing = [];
+  if (typeof Chess === "undefined") missing.push("chess.js (CDN blocked or offline)");
+  if (typeof boardSVG === "undefined") missing.push("board.js");
+  if (typeof Stats === "undefined") missing.push("stats.js");
+  if (typeof createEngine === "undefined") missing.push("engine.js");
+  if (!document.querySelector("#v-dash") || !document.querySelector("#snd")) missing.push("an up-to-date index.html");
+  if (missing.length) { banner("The site can't start. Missing or out of date: " + missing.join(", ") + ".\nUpload every file from the latest zip, then hard-refresh."); return; }
+
   const $ = (s) => document.querySelector(s);
   const views = { dash: $("#v-dash"), analyze: $("#v-analyze"), story: $("#v-story") };
   const show = (name) => {
@@ -55,14 +76,29 @@
     } catch (_) { return null; }
   }
 
+  let lastParseError = "";
+  // chess.js's load_pgn can reject some chess.com PGNs, so fall back to playing the moves one by one.
+  function readMoves(pgn) {
+    try {
+      const c = new Chess();
+      if (c.load_pgn(pgn)) { const h = c.history({ verbose: true }); if (h.length) return h; }
+    } catch (_) { /* fall through */ }
+    const c = new Chess(), moves = [];
+    for (const tok of Stats.pgnTokens(pgn)) {
+      const m = c.move(tok, { sloppy: true });
+      if (!m) { lastParseError = `illegal or unknown move "${tok}"`; return null; }
+      moves.push(m);
+    }
+    if (!moves.length) lastParseError = "no moves found";
+    return moves.length ? moves : null;
+  }
+
   function parseGame(g, user) {
     try {
       const me = g.white.username.toLowerCase() === user ? "white" : "black";
       const opp = me === "white" ? "black" : "white";
-      const chess = new Chess();
-      if (!chess.load_pgn(g.pgn)) return null;
-      const moves = chess.history({ verbose: true });
-      if (!moves.length) return null;
+      const moves = readMoves(g.pgn);
+      if (!moves) return null;
       const replay = new Chess();
       const fens = [replay.fen()];
       for (const m of moves) {
@@ -77,7 +113,7 @@
         opening: Stats.openingName(g.pgn), caps: Stats.capsOf(moves, me),
         mateBy: g[opp].result === "checkmated" && replay.in_checkmate() ? moves[moves.length - 1].piece : null,
       };
-    } catch (_) { return null; } // a malformed game is skipped, never fatal
+    } catch (e) { lastParseError = e.message; return null; } // a malformed game is skipped, never fatal
   }
   const outcome = (g) => (g.result === "win" ? "win" : DRAWS.has(g.result) ? "draw" : "loss");
 
@@ -107,6 +143,11 @@
   $("#form").addEventListener("submit", (e) => { e.preventDefault(); start($("#user").value.trim().toLowerCase()); });
 
   async function start(user) {
+    try { await startInner(user); }
+    catch (e) { landingError("Something went wrong: " + ((e && e.message) || e)); }
+  }
+
+  async function startInner(user) {
     if (!user) return;
     if (typeof Chess === "undefined") { landingError("chess.js failed to load (a blocker or network issue). Reload the page and try again."); return; }
     const myRun = ++run;
@@ -131,7 +172,7 @@
     if (myRun !== run) return;
 
     state.games = raw.map((g) => parseGame(g, user)).filter(Boolean);
-    if (!state.games.length) { landingError("No finished standard games found for that player and filter."); return; }
+    if (!state.games.length) { landingError(raw.length ? `Found ${raw.length} games but couldn't read them (${lastParseError || "unknown reason"}).` : "No finished standard games found for that player and filter."); return; }
     state.total = state.games.length;
     for (const g of state.games) {
       const c = loadCache(g);
@@ -171,7 +212,7 @@
   async function analyzeAll(myRun) {
     const pending = state.games.filter((g) => !state.results[g.url]);
     if (!pending.length) return;
-    setStatus("Starting the chess engine…");
+    setStatus("Starting the chess engine… (can take up to a minute on a slow connection)");
     let first;
     try { first = await createEngine(); } catch (_) { state.engineFailed = true; return; }
     if (myRun !== run) { first.engine.terminate(); return; }
@@ -344,33 +385,4 @@
 
     // 7. most accurate game
     if (d.bestAcc) { const g = d.bestAcc.g, ply = g.moves.length;
-      push("Your most accurate game", `${d.bestAcc.acc.toFixed(1)}% vs ${esc(g.oppName)}`,
-        `${meta(g)}, ${g.myMoves} moves, ${{ win: "a win", draw: "a draw", loss: "a loss" }[outcome(g)]}. ${link(g)}`, withReplay(g, ply), { g, ply });
-    } else push("Your most accurate game", "Unavailable", state.engineFailed ? "The engine didn't load." : "Not enough analysed moves.");
-
-    // 8. brilliant moves
-    if (d.brill.length) { const c = d.brill[0], more = d.brill.slice(1, 5).map((x) => `${x.b.moveNo}. ${esc(x.b.san)}`).join(", ");
-      const ply = (c.b.moveNo - 1) * 2 + (c.g.me === "white" ? 1 : 2);
-      push("Brilliant moves", `${d.brill.length} found`,
-        `Best one: move ${c.b.moveNo}, ${esc(c.b.san)} against ${esc(c.g.oppName)}. You gave up about ${c.b.deficit} points of material and the engine still liked your position.${more ? ` Also: ${more}.` : ""} ${link(c.g)}`,
-        withReplay(c.g, ply, { from: c.b.from, to: c.b.to }), { g: c.g, ply });
-    } else push("Brilliant moves", state.engineFailed ? "Unavailable" : "None this time", state.engineFailed ? "The engine didn't load." : "They are rare: a real sacrifice that also holds up.");
-
-    // 9. quick guess
-    const Q = Stats.quiz(G);
-    push("Quick guess", `How many of your last ${n} games ended with you checkmated?`, "",
-      `<div class="quiz" data-answer="${Q.answer}" data-n="${n}"><div class="opts">${Q.options.map((o) => `<button type="button" data-quiz="${o}">${o}</button>`).join("")}</div><p class="reveal"></p></div>`);
-
-    // 10. MVP piece
-    const M = Stats.mvp(G);
-    if (M) push("MVP piece", `The ${M.name}`, `Your ${M.name.toLowerCase()}s made ${M.caps} captures worth ${M.pts} points of material and delivered ${M.mates} checkmate${M.mates === 1 ? "" : "s"}.`);
-    else push("MVP piece", "No captures found", "");
-
-    // 11. how games end
-    const E = Stats.endings(G);
-    push("How your games end", E.w ? "How you win, how you lose" : "No wins yet", "",
-      `<p class="sub2">Your wins</p>${bars(E.wins, E.w || 1, "")}<p class="sub2">Your losses</p>${bars(E.losses, E.l || 1, "loss")}`);
-
-    // 12. streaks
-    const K = Stats.streaks(G), a2 = K.afterTwo;
-    const tip = a2.n >= 3 && a2.w / a2.n < K.winRate ? `After two losses in a row you won ${a2.w} of ${a2.n}. Take a 15-minute break be
+      push("Your most accurate game", `${d.bestAcc.acc.toFixed(1)}% vs ${esc(g.op
