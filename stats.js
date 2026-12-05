@@ -17,6 +17,14 @@
     return out.slice(0, 4).join(" ") || null;
   }
 
+  /** Move tokens from a PGN: drops headers, {comments}, (variations), $NAGs, move numbers and the result. */
+  function pgnTokens(pgn) {
+    return String(pgn || "").split("\n").filter((l) => !l.trim().startsWith("[")).join(" ")
+      .replace(/\{[^}]*\}/g, " ").replace(/\([^)]*\)/g, " ").replace(/\$\d+/g, " ")
+      .replace(/\d+\.(\.\.)?/g, " ").replace(/1-0|0-1|1\/2-1\/2|\*/g, " ")
+      .split(/\s+/).filter(Boolean);
+  }
+
   function capsOf(moves, me) {
     const color = me === "white" ? "w" : "b", pts = {}, cnt = {};
     for (const m of moves) {
@@ -112,6 +120,5 @@
     return { answer: t, options: opts.sort((a, b) => a - b) };
   }
 
-  window.Stats = { openingName, capsOf, openings, timeOfDay, ratingSeries, mvp, endings, streaks, quiz };
+  window.Stats = { openingName, pgnTokens, capsOf, openings, timeOfDay, ratingSeries, mvp, endings, streaks, quiz };
 })();
-      
